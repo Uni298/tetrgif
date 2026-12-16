@@ -1,0 +1,830 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Tetris GIF Builder</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:#14141c;color:#eee;font-family:sans-serif;touch-action:manipulation;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;overscroll-behavior:none}
+#app{height:100vh;height:100dvh;display:flex;flex-direction:column;padding:env(safe-area-inset-top) 6px env(safe-area-inset-bottom)}
+header{flex:none;height:42px;display:flex;gap:4px;align-items:center}
+header button{height:34px;min-width:34px;padding:0 8px;border:0;border-radius:8px;background:#2c2c3d;color:#eee;font-size:13px;cursor:pointer;white-space:nowrap}
+header button:disabled{opacity:.35;cursor:default}
+header .sp{flex:1}
+header button.primary{background:#5865f2;font-weight:bold;padding:0 11px}
+#main{flex:1;min-height:0;display:flex;gap:8px;justify-content:center;align-items:flex-start;padding-top:2px}
+canvas{touch-action:none;background:#1b1b27;border:1px solid #555;display:block}
+aside{width:78px;display:flex;flex-direction:column;gap:6px}
+.tool{border:2px solid #444;border-radius:8px;background:#20202c;text-align:center;padding:8px 2px;font-size:13px;touch-action:none;cursor:pointer}
+.tool b{display:block;font-size:20px;margin-bottom:2px}.tool.sel{border-color:#ffd400}
+#gtile{background:#707078}#etile{border:2px dashed #aaa}
+.hint{font-size:10px;color:#889;line-height:1.3}
+#order{flex:none;max-height:76px;overflow-y:auto;display:flex;flex-wrap:wrap;align-content:flex-start;gap:4px;padding:4px 0;font-size:11px;color:#889}
+.chip{padding:3px 7px;height:21px;line-height:15px;border-radius:6px;color:#111;font-weight:bold;touch-action:none;border:2px solid transparent;font-size:12px;cursor:pointer}
+.chip.sel{border-color:#fff}.chip.dragging{opacity:.4}.chip.target{outline:2px dashed #ffd400}
+#progWrap{flex:none;height:6px;background:#252534;border-radius:3px;overflow:hidden;margin-bottom:3px;display:none}
+#progBar{height:100%;width:0%;background:linear-gradient(90deg,#5865f2,#ffd400);transition:width .12s linear}
+#status{flex:none;height:34px;font-size:12px;line-height:17px;color:#bbc;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#s1{color:#ffd400}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.65);display:none;align-items:center;justify-content:center;z-index:9}
+.card{background:#20202c;border-radius:12px;padding:14px 16px;width:min(92vw,390px);max-height:88vh;overflow-y:auto;font-size:14px}
+.card label{display:block;margin:9px 0}.card input[type=number]{width:70px;padding:4px}
+.card button{margin-top:8px;width:100%;padding:9px;border:0;border-radius:8px;background:#5865f2;color:#fff;font-size:14px;cursor:pointer}
+.card button.sec{background:#2c2c3d;color:#eee}
+.card button.sm{width:auto;margin:0;padding:5px 9px;font-size:12px}
+.card button.del{background:#7a2e36}
+.card h4{margin:12px 0 6px;font-size:13px;color:#ffd400;border-top:1px solid #334;padding-top:10px}
+.card h4:first-child{margin-top:0;border-top:0;padding-top:0}
+#histList{display:flex;flex-direction:column;gap:6px;margin-top:6px}
+.hitem{background:#171722;border:1px solid #334;border-radius:8px;padding:7px 9px;display:flex;align-items:center;gap:6px}
+.hinfo{flex:1;min-width:0;font-size:12px;line-height:1.35}
+.hinfo b{color:#fff;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hinfo span{color:#99a;font-size:11px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#ioText{width:100%;height:74px;background:#14141c;color:#eee;border:1px solid #445;border-radius:8px;padding:7px;font-family:monospace;font-size:11px;resize:vertical;user-select:text;-webkit-user-select:text}
+.row{display:flex;gap:6px}.row button{flex:1}
+#ioMsg,#gifMsg{font-size:12px;color:#ffd400;min-height:16px;margin-top:6px}
+#gifPrev{display:block;max-width:100%;max-height:52vh;margin:8px auto 6px;border-radius:6px;border:1px solid #445;background:#12121a;user-select:auto;-webkit-user-select:auto;-webkit-touch-callout:default}
+</style></head><body>
+<div id="app">
+ <header>
+  <button id="undo" title="戻す">↶</button><button id="redo" title="やり直す">↷</button>
+  <button id="clr">全消</button><span class="sp"></span>
+  <button id="ioBtn" title="保存・読込・テキスト">履歴</button>
+  <button id="cfg" title="GIF設定">⚙</button>
+  <button id="mkGif" class="primary" title="GIFを生成してダウンロード/コピー">GIF作成</button>
+  <button id="send" style="display:none">送信</button>
+ </header>
+ <div id="main">
+  <canvas id="board"></canvas>
+  <aside>
+   <div class="tool sel" id="tm"><b>✏</b>ミノ描画</div>
+   <div class="tool" id="tg"><b id="gtile">&nbsp;</b>ゴミ</div>
+   <div class="tool" id="te"><b id="etile">✕</b>消す</div>
+   <div class="hint">ミノ描画: 4マスをなぞると形・向き・色を自動判定。ゴミ/消す: なぞって編集(ミノ上で消すとミノごと削除)</div>
+  </aside>
+ </div>
+ <div id="order"></div>
+ <div id="progWrap"><div id="progBar"></div></div>
+ <div id="status"><div id="s1"></div><div id="s2"></div></div>
+</div>
+<div id="panel" class="modal"><div class="card">
+ <b>gif設定</b>
+ <label><input type="checkbox" id="oMid" checked> 途中のミノ(スポーン・各操作)を含める</label>
+ <label><input type="checkbox" id="oSd" checked> ソフトドロップ(SD)を含める</label>
+ <label><input type="checkbox" id="oHd" checked> ハードドロップ(HD)を含める</label>
+ <label>1フレーム <input type="number" id="oSec" value="0.35" min="0.05" max="3" step="0.05"> 秒</label>
+ <label>最後の停止 <input type="number" id="oHold" value="2" min="0" max="10" step="0.5"> 秒</label>
+ <label id="srvRow"><input type="checkbox" id="oServer"> サーバー側でGIFを生成する (送信時のみ)</label>
+ <div id="est" class="hint" style="font-size:12px"></div>
+ <button id="close">閉じる</button>
+</div></div>
+<div id="ioPanel" class="modal"><div class="card">
+ <h4>Cookie履歴 (過去3回分)</h4>
+ <button id="saveHist" class="sec">現在の盤面をCookieに保存</button>
+ <div id="histList"></div>
+ <h4>テキスト書き出し / 読み込み</h4>
+ <textarea id="ioText" placeholder="ここにテキストを貼り付けて読み込み、または下のボタンで書き出し"></textarea>
+ <div class="row">
+  <button id="expBtn">書き出し &amp; コピー</button>
+  <button id="impBtn" class="sec">テキストから読込</button>
+ </div>
+ <div class="row">
+  <button id="clrIoBtn" class="sec">テキスト欄を空にする</button>
+  <button id="ioClose" class="sec">閉じる</button>
+ </div>
+ <div id="ioMsg"></div>
+</div></div>
+<div id="gifPanel" class="modal"><div class="card">
+ <b>GIF生成完了</b>
+ <img id="gifPrev" alt="Generated GIF">
+ <div id="gifMeta" class="hint" style="font-size:12px;text-align:center"></div>
+ <div class="row">
+  <button id="dlGif">ダウンロード</button>
+  <button id="cpGif" class="sec">GIFをコピー</button>
+ </div>
+ <div id="gifMsg"></div>
+ <button id="gifClose" class="sec">閉じる</button>
+</div></div>
+<script src="tetris-core.js"></script>
+<script>
+const T = Tetris, $ = id => document.getElementById(id);
+const cv = $('board'), ctx = cv.getContext('2d');
+let CELL = 22;
+let S = { base: T.emptyBoard(), pieces: [] }, E = T.evalAll(S.base, S.pieces);
+let sel = -1, tool = 'mino', pend = [], tent = new Map(), own = [], undoS = [], redoS = [], stroke = null, ord = null, limitBytes = 10 * 1048576;
+let hasSession = false, lastGifBlob = null, lastGifUrl = null;
+
+// 拡大の抑止
+addEventListener('gesturestart', e => e.preventDefault(), { passive: false });
+addEventListener('dblclick', e => e.preventDefault());
+
+const clone = s => ({ base: s.base.map(r => r.slice()), pieces: s.pieces.map(p => ({ t: p.t, cells: p.cells.map(c => c.slice()) })) });
+const inB = (r, c) => c >= 0 && c < 10 && r >= T.TOP && r < T.H;
+function msg(t) { $('s1').textContent = t; }
+function setProg(pct, text) {
+  const wrap = $('progWrap'), bar = $('progBar');
+  if (pct === null) { wrap.style.display = 'none'; bar.style.width = '0%'; return; }
+  wrap.style.display = 'block';
+  bar.style.width = Math.max(0, Math.min(100, pct)) + '%';
+  if (text !== undefined) msg(text);
+}
+
+function fit() {
+  const m = $('main'), h = m.clientHeight - 4, w = m.clientWidth - 78 - 10;
+  CELL = Math.max(10, Math.min(38, Math.floor(Math.min(h / 20, w / 10))));
+  cv.width = 10 * CELL; cv.height = 20 * CELL; draw();
+}
+addEventListener('resize', fit);
+
+// ---- 編集の確定 (不正になる編集は却下) ----
+function commit(ns) {
+  const ev = T.evalAll(ns.base, ns.pieces);
+  if (ev.error) { msg('✕ ' + ev.error); refresh(); return false; }
+  const prev = E.total;
+  undoS.push(clone(S)); if (undoS.length > 100) undoS.shift(); redoS = [];
+  S = ns; E = ev; sel = -1;
+  msg(ev.total !== prev ? `攻撃合計 ${prev} → ${ev.total}(${ev.total - prev >= 0 ? '+' : ''}${ev.total - prev})` : '');
+  refresh(); return true;
+}
+function undo() { if (!undoS.length) return; redoS.push(clone(S)); S = undoS.pop(); E = T.evalAll(S.base, S.pieces); sel = -1; msg('戻しました'); refresh(); }
+function redo() { if (!redoS.length) return; undoS.push(clone(S)); S = redoS.pop(); E = T.evalAll(S.base, S.pieces); sel = -1; msg('やり直しました'); refresh(); }
+$('undo').onclick = undo; $('redo').onclick = redo;
+$('clr').onclick = () => { pend = []; commit({ base: T.emptyBoard(), pieces: [] }); };
+
+function refresh() {
+  own = Array.from({ length: T.H }, () => Array(10).fill(null));
+  E.pieceCells.forEach((cs, i) => cs.forEach(([r, c]) => { own[r][c] = i; }));
+  $('undo').disabled = !undoS.length; $('redo').disabled = !redoS.length;
+  renderOrder(); draw(); updateEst();
+}
+
+// ---- 描画 ----
+function draw() {
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  ctx.strokeStyle = '#272736'; ctx.beginPath();
+  for (let i = 0; i <= 10; i++) { ctx.moveTo(i * CELL + .5, 0); ctx.lineTo(i * CELL + .5, cv.height); }
+  for (let i = 0; i <= 20; i++) { ctx.moveTo(0, i * CELL + .5); ctx.lineTo(cv.width, i * CELL + .5); }
+  ctx.stroke();
+  const blk = (r, c, col, a = 1) => { if (r < T.TOP) return; ctx.globalAlpha = a; ctx.fillStyle = col; ctx.fillRect(c * CELL + 1, (r - T.TOP) * CELL + 1, CELL - 2, CELL - 2); ctx.globalAlpha = 1; };
+  for (let r = T.TOP; r < T.H; r++) for (let c = 0; c < 10; c++) { const v = E.board[r][c]; if (v) blk(r, c, T.COLORS[v]); }
+  const box = (r, c, col, w) => { ctx.strokeStyle = col; ctx.lineWidth = w; ctx.strokeRect(c * CELL + 2, (r - T.TOP) * CELL + 2, CELL - 4, CELL - 4); ctx.lineWidth = 1; };
+  if (sel >= 0) for (const [r, c] of E.pieceCells[sel] || []) box(r, c, '#fff', 2);
+  ctx.fillStyle = '#111'; ctx.font = 'bold ' + Math.floor(CELL * .5) + 'px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  E.pieceCells.forEach((cs, i) => { if (cs.length && cs[0][0] >= T.TOP) ctx.fillText(i + 1, (cs[0][1] + .5) * CELL, (cs[0][0] - T.TOP + .5) * CELL); });
+  for (const [r, c] of pend) { blk(r, c, '#ffd400', .55); box(r, c, '#ffd400', 2); }
+  for (const [r, c] of tent.values()) { if (tool === 'garbage') blk(r, c, T.COLORS.G, .8); else { blk(r, c, '#000', .55); box(r, c, '#f55', 2); } }
+}
+
+// ---- ミノ描画モード ----
+const pointOf = e => { const b = cv.getBoundingClientRect(); return { x: e.clientX - b.left, y: e.clientY - b.top }; };
+const cellOf = p => [Math.floor(p.y / CELL) + T.TOP, Math.floor(p.x / CELL)];
+function addCell(r, c) {
+  if (!inB(r, c) || stroke.done) return;
+  if (tool === 'mino') {
+    if (E.board[r][c] || pend.some(q => q[0] === r && q[1] === c)) return;
+    pend.push([r, c]);
+    if (pend.length === 4) { stroke.done = true; finishMino(); }
+  } else if (tool === 'garbage') { if (!E.board[r][c]) tent.set(r + ',' + c, [r, c]); }
+  else if (E.board[r][c]) tent.set(r + ',' + c, [r, c]);
+}
+function finishMino() {
+  const cells = pend; pend = [];
+  const t = T.identify(cells);
+  if (!t) { msg('✕ テトロミノの形になっていません'); return; }
+  let dy = 0; while (cells.every(([r, c]) => r + dy + 1 < T.H && !E.board[r + dy + 1][c])) dy++; // 接地まで落とす
+  const ns = clone(S); ns.pieces.push({ t, cells: cells.map(([r, c]) => [E.ids[r + dy], c]) });
+  if (commit(ns)) { sel = ns.pieces.length - 1; msg(`${t}ミノ 攻撃合計 ${E.total}`); draw(); renderOrder(); }
+}
+function applyTent() {
+  if (!tent.size) return;
+  const ns = clone(S), del = new Set();
+  for (const [r, c] of tent.values()) {
+    const id = E.ids[r];
+    if (tool === 'garbage') { if (id >= 0) ns.base[id][c] = 'G'; }
+    else if (own[r][c] !== null) del.add(own[r][c]);
+    else if (E.board[r][c] === 'G' && id >= 0) ns.base[id][c] = null;
+  }
+  ns.pieces = ns.pieces.filter((_, i) => !del.has(i)); tent.clear();
+  commit(ns);
+}
+cv.onpointerdown = e => {
+  e.preventDefault(); cv.setPointerCapture(e.pointerId);
+  const p = pointOf(e), [r, c] = cellOf(p);
+  stroke = { last: p, done: false };
+  const i = tool === 'mino' ? pend.findIndex(q => q[0] === r && q[1] === c) : -1;
+  if (i >= 0) { pend.splice(i, 1); stroke.done = true; } else addCell(r, c);
+  draw();
+};
+cv.onpointermove = e => {
+  if (!stroke) return;
+  const p = pointOf(e), n = Math.max(1, Math.ceil(Math.hypot(p.x - stroke.last.x, p.y - stroke.last.y) / (CELL / 3)));
+  for (let k = 1; k <= n; k++) { const q = { x: stroke.last.x + (p.x - stroke.last.x) * k / n, y: stroke.last.y + (p.y - stroke.last.y) * k / n }; addCell(...cellOf(q)); }
+  stroke.last = p; draw();
+};
+const endStroke = () => { if (!stroke) return; stroke = null; if (tool !== 'mino') applyTent(); draw(); };
+cv.onpointerup = endStroke;
+cv.onpointercancel = () => { stroke = null; tent.clear(); draw(); };
+
+function setTool(t) { tool = t; pend = []; tent.clear(); $('tm').classList.toggle('sel', t === 'mino'); $('tg').classList.toggle('sel', t === 'garbage'); $('te').classList.toggle('sel', t === 'erase'); draw(); }
+$('tm').onclick = () => setTool('mino'); $('tg').onclick = () => setTool('garbage'); $('te').onclick = () => setTool('erase');
+
+// ---- 順番チップ (ドラッグで並べ替え) ----
+function renderOrder() {
+  const o = $('order'); o.innerHTML = '';
+  if (!S.pieces.length) { o.textContent = 'ミノを描くとここに順番が並びます。ドラッグで置く順番を入れ替え'; return; }
+  S.pieces.forEach((p, i) => {
+    const d = document.createElement('div'); d.className = 'chip' + (i === sel ? ' sel' : '');
+    const a = E.steps[i] ? E.steps[i].atk : 0;
+    d.style.background = T.COLORS[p.t]; d.textContent = (i + 1) + p.t + (a ? ' +' + a : '');
+    d.onpointerdown = e => { e.preventDefault(); ord = { from: i, to: i, moved: false, sx: e.clientX, sy: e.clientY }; d.setPointerCapture(e.pointerId); d.classList.add('dragging'); };
+    o.appendChild(d);
+  });
+}
+addEventListener('pointermove', e => {
+  if (!ord) return;
+  if (Math.hypot(e.clientX - ord.sx, e.clientY - ord.sy) > 6) ord.moved = true;
+  if (!ord.moved) return;
+  const chips = [...$('order').children]; let best = ord.to, bd = 1e9;
+  chips.forEach((c, k) => { const r = c.getBoundingClientRect(), d = Math.hypot(e.clientX - (r.left + r.right) / 2, (e.clientY - (r.top + r.bottom) / 2) * 2); if (d < bd) { bd = d; best = k; } });
+  ord.to = best; chips.forEach((c, k) => c.classList.toggle('target', k === best && best !== ord.from));
+});
+addEventListener('pointerup', () => {
+  if (!ord) return; const o = ord; ord = null;
+  if (!o.moved) { sel = sel === o.from ? -1 : o.from; renderOrder(); draw(); return; }
+  if (o.to === o.from) { renderOrder(); return; }
+  const ns = clone(S), [p] = ns.pieces.splice(o.from, 1); ns.pieces.splice(o.to, 0, p);
+  if (commit(ns)) sel = o.to; renderOrder(); draw();
+});
+
+// ---- テキスト書き出し / 読み込み & Cookie履歴(過去3回分) ----
+function encodeState(s) {
+  const rows = [];
+  for (let r = T.TOP; r < T.H; r++) {
+    if (s.base[r].some(c => c === 'G')) rows.push((r - T.TOP) + ':' + s.base[r].map(c => c === 'G' ? 'G' : '.').join(''));
+  }
+  const pcs = s.pieces.map(p => p.t + '@' + p.cells.map(([r, c]) => r + ',' + c).join(';'));
+  return 'TG1|' + rows.join(',') + '|' + pcs.join('/');
+}
+function decodeState(raw) {
+  const str = String(raw || '').trim();
+  if (!str) return { error: 'テキストが空です' };
+  const base = T.emptyBoard();
+  let pieces = [];
+  if (str.startsWith('TG1|')) {
+    const parts = str.split('|');
+    if (parts.length !== 3) return { error: 'テキスト形式が不正です' };
+    if (parts[1]) {
+      for (const item of parts[1].split(',')) {
+        const [rs, pat] = item.split(':');
+        const r = Number(rs) + T.TOP;
+        if (!Number.isInteger(r) || r < T.TOP || r >= T.H || !pat || pat.length !== 10) return { error: '盤面データが不正です' };
+        for (let c = 0; c < 10; c++) if (pat[c] === 'G') base[r][c] = 'G';
+      }
+    }
+    if (parts[2]) {
+      for (const pstr of parts[2].split('/')) {
+        const [t, cs] = pstr.split('@');
+        if (!t || t.length !== 1 || !'IOTSZJL'.includes(t) || !cs) return { error: 'ミノデータが不正です' };
+        const cells = cs.split(';').map(pair => pair.split(',').map(Number));
+        if (cells.length !== 4 || cells.some(xy => xy.length !== 2 || !Number.isInteger(xy[0]) || !Number.isInteger(xy[1]) || xy[0] < -5000 || xy[0] >= T.H || xy[1] < 0 || xy[1] >= T.W)) {
+          return { error: 'ミノ座標が不正です' };
+        }
+        pieces.push({ t, cells });
+      }
+    }
+    return { base, pieces };
+  }
+  if (str.startsWith('{')) {
+    try {
+      const j = JSON.parse(str);
+      if (Array.isArray(j.board)) {
+        j.board.forEach((row, i) => { if (i < T.VIS && Array.isArray(row)) row.forEach((c, col) => { if (col < T.W && c === 'G') base[T.TOP + i][col] = 'G'; }); });
+      } else if (Array.isArray(j.base)) {
+        j.base.forEach((row, i) => { if (i < T.H && Array.isArray(row)) row.forEach((c, col) => { if (col < T.W && c === 'G') base[i][col] = 'G'; }); });
+      }
+      if (!Array.isArray(j.pieces)) return { error: 'JSONにpiecesがありません' };
+      for (const p of j.pieces) {
+        if (typeof p.t !== 'string' || p.t.length !== 1 || !'IOTSZJL'.includes(p.t) || !Array.isArray(p.cells) || p.cells.length !== 4) return { error: 'JSONのミノが不正です' };
+        pieces.push({ t: p.t, cells: p.cells.map(c => [Number(c[0]), Number(c[1])]) });
+      }
+      return { base, pieces };
+    } catch { return { error: 'JSONの解析に失敗しました' }; }
+  }
+  return { error: '未対応のテキスト形式です (TG1|... または JSON)' };
+}
+
+const H_KEYS = ['tg_h0', 'tg_h1', 'tg_h2'];
+function getCookie(name) {
+  try {
+    const m = document.cookie.split('; ').find(r => r.startsWith(name + '='));
+    if (m) return decodeURIComponent(m.slice(name.length + 1));
+  } catch {}
+  try { return localStorage.getItem(name); } catch { return null; }
+}
+function setCookie(name, val, days = 30) {
+  try { document.cookie = `${name}=${encodeURIComponent(val)}; max-age=${days * 86400}; path=/; SameSite=Lax`; } catch {}
+  try { localStorage.setItem(name, val); } catch {}
+}
+function delCookie(name) {
+  try { document.cookie = `${name}=; max-age=0; path=/; SameSite=Lax`; } catch {}
+  try { localStorage.removeItem(name); } catch {}
+}
+function loadHistoryList() {
+  const list = [];
+  for (const k of H_KEYS) {
+    const raw = getCookie(k);
+    if (!raw) continue;
+    try { const obj = JSON.parse(raw); if (obj && obj.data) list.push(obj); } catch {}
+  }
+  return list;
+}
+function writeHistoryList(list) {
+  for (let i = 0; i < 3; i++) {
+    if (list[i]) setCookie(H_KEYS[i], JSON.stringify(list[i]));
+    else delCookie(H_KEYS[i]);
+  }
+}
+function saveHistory(s, ev) {
+  const data = encodeState(s);
+  const now = new Date();
+  const time = `${now.getMonth() + 1}/${now.getDate()} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+  const item = { time, n: s.pieces.length, atk: ev.total, seq: s.pieces.map(p => p.t).join(''), data };
+  let list = loadHistoryList().filter(x => x.data !== data);
+  list.unshift(item);
+  list = list.slice(0, 3);
+  writeHistoryList(list);
+  renderHistory();
+}
+function renderHistory() {
+  const box = $('histList');
+  if (!box) return;
+  const list = loadHistoryList();
+  box.innerHTML = '';
+  if (!list.length) {
+    const empty = document.createElement('div');
+    empty.className = 'hint';
+    empty.textContent = '保存された履歴はまだありません (GIF生成・送信時または上のボタンで保存されます)';
+    box.appendChild(empty);
+    return;
+  }
+  list.forEach((item, idx) => {
+    const row = document.createElement('div'); row.className = 'hitem';
+    const info = document.createElement('div'); info.className = 'hinfo';
+    const b = document.createElement('b'); b.textContent = `${idx + 1}. ${item.n}ミノ / 攻撃${item.atk} (${item.time})`;
+    const sp = document.createElement('span'); sp.textContent = item.seq || '(土台のみ)';
+    info.appendChild(b); info.appendChild(sp);
+    const loadBtn = document.createElement('button'); loadBtn.className = 'sm'; loadBtn.textContent = '読込';
+    loadBtn.onclick = () => {
+      const ns = decodeState(item.data);
+      if (ns.error) { $('ioMsg').textContent = '✕ ' + ns.error; return; }
+      if (commit(ns)) { $('ioPanel').style.display = 'none'; msg(`履歴${idx + 1}を読み込みました`); }
+      else $('ioMsg').textContent = $('s1').textContent;
+    };
+    const delBtn = document.createElement('button'); delBtn.className = 'sm del'; delBtn.textContent = '削除';
+    delBtn.onclick = () => {
+      const cur = loadHistoryList(); cur.splice(idx, 1); writeHistoryList(cur); renderHistory();
+    };
+    row.appendChild(info); row.appendChild(loadBtn); row.appendChild(delBtn);
+    box.appendChild(row);
+  });
+}
+
+$('ioBtn').onclick = () => {
+  $('ioMsg').textContent = '';
+  $('ioText').value = encodeState(S);
+  renderHistory();
+  $('ioPanel').style.display = 'flex';
+};
+$('ioClose').onclick = () => { $('ioPanel').style.display = 'none'; };
+$('saveHist').onclick = () => {
+  saveHistory(S, E);
+  $('ioMsg').textContent = 'Cookieに保存しました (最新3件を保持)';
+};
+$('expBtn').onclick = async () => {
+  const txt = encodeState(S);
+  $('ioText').value = txt;
+  let copied = false;
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(txt); copied = true; }
+  } catch {}
+  if (!copied) {
+    try { $('ioText').select(); copied = document.execCommand('copy'); } catch {}
+  }
+  $('ioMsg').textContent = copied ? 'テキストを書き出してコピーしました' : 'テキスト欄に書き出しました (手動でコピーしてください)';
+};
+$('impBtn').onclick = () => {
+  const ns = decodeState($('ioText').value);
+  if (ns.error) { $('ioMsg').textContent = '✕ ' + ns.error; return; }
+  pend = [];
+  if (commit(ns)) { $('ioPanel').style.display = 'none'; msg(`テキストから読み込みました (${ns.pieces.length}ミノ)`); }
+  else $('ioMsg').textContent = $('s1').textContent;
+};
+$('clrIoBtn').onclick = () => { $('ioText').value = ''; $('ioText').focus(); $('ioMsg').textContent = ''; };
+
+// ---- クライアント側GIFレンダラー & GIF89aエンコーダ ----
+const G_CELL = 24, G_ROWS = 22, G_R0 = T.H - G_ROWS, G_PX = 12, G_PY = 12;
+const G_BW = T.W * G_CELL, G_PANX = G_PX + G_BW + 16, G_PANW = 190;
+const G_W = G_PANX + G_PANW + 12, G_H = G_PY * 2 + G_ROWS * G_CELL;
+const G_LABEL = { DL: '<<', L: '<', R: '>', DR: '>>', SD: 'SD', CW: 'CW', CCW: 'CCW', '180': '180', HD: 'HD', G: '↓' };
+
+function gCell(gctx, col, row, color, a = 1) {
+  if (row < G_R0) return;
+  const x = G_PX + col * G_CELL, y = G_PY + (row - G_R0) * G_CELL;
+  gctx.globalAlpha = a; gctx.fillStyle = color; gctx.fillRect(x + 1, y + 1, G_CELL - 2, G_CELL - 2);
+  gctx.fillStyle = 'rgba(255,255,255,.25)'; gctx.fillRect(x + 1, y + 1, G_CELL - 2, 4);
+  gctx.globalAlpha = 1;
+}
+function gRrect(gctx, x, y, w, h, fill, text, tc) {
+  gctx.fillStyle = fill; gctx.beginPath();
+  if (gctx.roundRect) gctx.roundRect(x, y, w, h, 6);
+  else gctx.rect(x, y, w, h);
+  gctx.fill();
+  gctx.fillStyle = tc; gctx.textAlign = 'center'; gctx.textBaseline = 'middle';
+  gctx.fillText(text, x + w / 2, y + h / 2 + 1);
+}
+function drawGifFrame(gctx, f) {
+  const t = f.t, total = f.ops;
+  gctx.fillStyle = '#12121a'; gctx.fillRect(0, 0, G_W, G_H);
+  gctx.fillStyle = '#1b1b27'; gctx.fillRect(G_PX, G_PY + 2 * G_CELL, G_BW, (G_ROWS - 2) * G_CELL);
+  gctx.strokeStyle = '#272736'; gctx.lineWidth = 1; gctx.beginPath();
+  for (let i = 0; i <= T.W; i++) { gctx.moveTo(G_PX + i * G_CELL + .5, G_PY + 2 * G_CELL); gctx.lineTo(G_PX + i * G_CELL + .5, G_PY + G_ROWS * G_CELL); }
+  for (let i = 2; i <= G_ROWS; i++) { gctx.moveTo(G_PX, G_PY + i * G_CELL + .5); gctx.lineTo(G_PX + G_BW, G_PY + i * G_CELL + .5); }
+  gctx.stroke();
+  for (let r = G_R0; r < T.H; r++) for (let c = 0; c < T.W; c++) if (f.board[r][c]) gCell(gctx, c, r, T.COLORS[f.board[r][c]]);
+  if (f.piece) {
+    const gy = T.drop(f.board, t, f.piece);
+    for (const [a, c] of T.shape(t, f.piece.r)) gCell(gctx, f.piece.x + c, gy + a, T.COLORS[t], .25);
+    for (const [a, c] of T.shape(t, f.piece.r)) gCell(gctx, f.piece.x + c, f.piece.y + a, T.COLORS[t]);
+  }
+  if (f.flash) for (const r of f.flash) { gctx.fillStyle = 'rgba(255,255,255,.85)'; gctx.fillRect(G_PX, G_PY + (r - G_R0) * G_CELL, G_BW, G_CELL); }
+  gctx.strokeStyle = '#555'; gctx.strokeRect(G_PX - .5, G_PY + 2 * G_CELL - .5, G_BW + 1, (G_ROWS - 2) * G_CELL + 1);
+
+  gctx.font = 'bold 14px sans-serif';
+  const kw = 44, kh = 36, g = 4;
+  const rows = [['DL', 'L', 'R', 'DR'], ['CCW', '180', 'CW', 'SD']];
+  rows.forEach((row, ri) => row.forEach((k, ci) => {
+    const on = f.active === k;
+    gRrect(gctx, G_PANX + ci * (kw + g), G_PY + ri * (kh + g), kw, kh, on ? '#ffd400' : '#2c2c3d', G_LABEL[k], on ? '#111' : '#aab');
+  }));
+  const on = f.active === 'HD', onG = f.active === 'G';
+  gRrect(gctx, G_PANX, G_PY + 2 * (kh + g), G_PANW - kw - g, kh, on ? '#ffd400' : '#2c2c3d', 'HARD DROP', on ? '#111' : '#aab');
+  gRrect(gctx, G_PANX + G_PANW - kw, G_PY + 2 * (kh + g), kw, kh, onG ? '#ffd400' : '#2c2c3d', '↓', onG ? '#111' : '#aab');
+
+  const all = [...total, 'HD'];
+  let x = G_PANX, y = G_PY + 3 * (kh + g) + 14;
+  gctx.font = 'bold 12px sans-serif';
+  all.forEach((k, i) => {
+    const w = 14 + G_LABEL[k].length * 8;
+    if (x + w > G_PANX + G_PANW) { x = G_PANX; y += 26; }
+    const cur = i === f.idx, done = i < f.idx;
+    gRrect(gctx, x, y, w, 22, cur ? '#ffd400' : done ? '#3a3a52' : '#1f1f2c', G_LABEL[k], cur ? '#111' : done ? '#ccd' : '#667');
+    x += w + 4;
+  });
+  gctx.textAlign = 'left'; gctx.fillStyle = '#9aa'; gctx.font = '13px sans-serif';
+  gctx.fillText(`${t} piece ${f.no}/${f.n}   op ${Math.max(0, f.idx + 1)}/${all.length}`, G_PANX, G_H - 134);
+  gctx.fillStyle = '#ffd400'; gctx.font = 'bold 14px sans-serif'; gctx.fillText('Total ATK ' + (f.total || 0), G_PANX, G_H - 112);
+  if (f.label) {
+    gctx.font = 'bold 18px sans-serif'; gctx.fillStyle = '#fff';
+    const words = f.label.split(' '); let line = '', ly = G_H - 90;
+    for (const w of words) { if (gctx.measureText(line + w).width > G_PANW) { gctx.fillText(line, G_PANX, ly); ly += 22; line = ''; } line += w + ' '; }
+    gctx.fillText(line, G_PANX, ly);
+  }
+}
+
+function quantizeFrame(rgba, cacheMap) {
+  const nPix = rgba.length >> 2;
+  const counts = new Int32Array(32768);
+  const keys = new Uint16Array(nPix);
+  const uniq = [];
+  for (let i = 0, p = 0; i < nPix; i++, p += 4) {
+    const k = ((rgba[p] >> 3) << 10) | ((rgba[p + 1] >> 3) << 5) | (rgba[p + 2] >> 3);
+    keys[i] = k;
+    if (counts[k] === 0) uniq.push(k);
+    counts[k]++;
+  }
+  const pal = new Uint8Array(768);
+  cacheMap.fill(-1);
+  if (uniq.length <= 256) {
+    for (let i = 0; i < uniq.length; i++) {
+      const k = uniq[i];
+      pal[i * 3] = ((k >> 10) & 31) << 3;
+      pal[i * 3 + 1] = ((k >> 5) & 31) << 3;
+      pal[i * 3 + 2] = (k & 31) << 3;
+      cacheMap[k] = i;
+    }
+  } else {
+    let boxes = [uniq];
+    while (boxes.length < 256) {
+      let bestIdx = -1, bestRange = -1, bestAxis = 0;
+      for (let b = 0; b < boxes.length; b++) {
+        const arr = boxes[b];
+        if (arr.length < 2) continue;
+        let r0 = 31, r1 = 0, g0 = 31, g1 = 0, b0 = 31, b1 = 0;
+        for (let j = 0; j < arr.length; j++) {
+          const k = arr[j], rv = (k >> 10) & 31, gv = (k >> 5) & 31, bv = k & 31;
+          if (rv < r0) r0 = rv; if (rv > r1) r1 = rv;
+          if (gv < g0) g0 = gv; if (gv > g1) g1 = gv;
+          if (bv < b0) b0 = bv; if (bv > b1) b1 = bv;
+        }
+        const rr = r1 - r0, gr = g1 - g0, br = b1 - b0;
+        const m = Math.max(rr, gr, br);
+        if (m > bestRange) { bestRange = m; bestIdx = b; bestAxis = m === rr ? 0 : m === gr ? 1 : 2; }
+      }
+      if (bestIdx < 0) break;
+      const arr = boxes.splice(bestIdx, 1)[0];
+      arr.sort((a, b) => bestAxis === 0 ? ((a >> 10) & 31) - ((b >> 10) & 31) : bestAxis === 1 ? ((a >> 5) & 31) - ((b >> 5) & 31) : (a & 31) - (b & 31));
+      const mid = arr.length >> 1;
+      boxes.push(arr.slice(0, mid), arr.slice(mid));
+    }
+    for (let i = 0; i < boxes.length; i++) {
+      let sr = 0, sg = 0, sb = 0, sw = 0;
+      for (const k of boxes[i]) {
+        const w = counts[k];
+        sr += ((k >> 10) & 31) * w; sg += ((k >> 5) & 31) * w; sb += (k & 31) * w; sw += w;
+        cacheMap[k] = i;
+      }
+      pal[i * 3] = Math.round(sr / sw) << 3;
+      pal[i * 3 + 1] = Math.round(sg / sw) << 3;
+      pal[i * 3 + 2] = Math.round(sb / sw) << 3;
+    }
+  }
+  const idx = new Uint8Array(nPix);
+  for (let i = 0; i < nPix; i++) idx[i] = cacheMap[keys[i]];
+  return { pal, idx };
+}
+
+function lzwEncode(pixels) {
+  const out = [];
+  let curByte = 0, curBits = 0;
+  const writeBits = (val, bits) => {
+    curByte |= val << curBits;
+    curBits += bits;
+    while (curBits >= 8) { out.push(curByte & 255); curByte >>= 8; curBits -= 8; }
+  };
+  const HT_SIZE = 5003;
+  const htab = new Int32Array(HT_SIZE), codetab = new Int32Array(HT_SIZE);
+  htab.fill(-1);
+  let codeSize = 9, nextCode = 258, maxCode = 512;
+  const clear = () => { htab.fill(-1); codeSize = 9; nextCode = 258; maxCode = 512; };
+  writeBits(256, codeSize);
+  let ent = pixels[0];
+  for (let i = 1; i < pixels.length; i++) {
+    const c = pixels[i];
+    const fcode = (c << 12) | ent;
+    let h = ((c << 4) ^ ent) % HT_SIZE;
+    let found = false;
+    while (htab[h] !== -1) {
+      if (htab[h] === fcode) { ent = codetab[h]; found = true; break; }
+      h -= 1; if (h < 0) h += HT_SIZE;
+    }
+    if (!found) {
+      writeBits(ent, codeSize);
+      ent = c;
+      if (nextCode < 4096) {
+        htab[h] = fcode; codetab[h] = nextCode++;
+        if (nextCode > maxCode && codeSize < 12) { codeSize++; maxCode <<= 1; }
+      } else {
+        writeBits(256, codeSize);
+        clear();
+      }
+    }
+  }
+  writeBits(ent, codeSize);
+  writeBits(257, codeSize);
+  if (curBits > 0) out.push(curByte & 255);
+  return new Uint8Array(out);
+}
+
+async function buildGifClient(steps, o, onProgress) {
+  const list = T.frameList(steps, o);
+  const gcv = document.createElement('canvas');
+  gcv.width = G_W; gcv.height = G_H;
+  const gctx = gcv.getContext('2d', { willReadFrequently: true });
+  const chunks = [];
+  const pushU16 = (arr, v) => { arr.push(v & 255, (v >> 8) & 255); };
+  const head = [0x47,0x49,0x46,0x38,0x39,0x61];
+  pushU16(head, G_W); pushU16(head, G_H);
+  head.push(0x70, 0x00, 0x00);
+  head.push(0x21,0xFF,0x0B, 0x4E,0x45,0x54,0x53,0x43,0x41,0x50,0x45,0x32,0x2E,0x30, 0x03,0x01,0x00,0x00,0x00);
+  chunks.push(new Uint8Array(head));
+
+  const cacheMap = new Int16Array(32768);
+  const n = steps.length;
+  for (let idx = 0; idx < list.length; idx++) {
+    const f = list[idx];
+    const { t, board, plan, lock, atk, cum } = steps[f.k], { ops, states } = plan;
+    const base = { t, ops, no: f.k + 1, n, label: f.lab ? lock.label : '', total: f.lab ? cum : cum - atk };
+    let fr;
+    if (f.kind === 'spawn') fr = { ...base, board, piece: states[0], active: null, idx: -1 };
+    else if (f.kind === 'op') fr = { ...base, board, piece: states[f.i + 1], active: ops[f.i], idx: f.i };
+    else {
+      const hd = { ...base, piece: null, active: 'HD', idx: ops.length };
+      fr = f.kind === 'lock' ? { ...hd, board: lock.pre } : f.kind === 'flash' ? { ...hd, board: lock.pre, flash: lock.cleared } : { ...hd, board: lock.after };
+    }
+    if (onProgress) onProgress('draw', idx + 1, list.length);
+    drawGifFrame(gctx, fr);
+    const rgba = gctx.getImageData(0, 0, G_W, G_H).data;
+    const { pal, idx: pixIdx } = quantizeFrame(rgba, cacheMap);
+    const lzw = lzwEncode(pixIdx);
+
+    const delayCs = Math.max(2, Math.round(f.d / 10));
+    const gce = [0x21, 0xF9, 0x04, 0x00, delayCs & 255, (delayCs >> 8) & 255, 0x00, 0x00];
+    const imgDesc = [0x2C, 0,0, 0,0];
+    pushU16(imgDesc, G_W); pushU16(imgDesc, G_H);
+    imgDesc.push(0x87);
+    chunks.push(new Uint8Array(gce), new Uint8Array(imgDesc), pal, new Uint8Array([0x08]));
+    for (let pos = 0; pos < lzw.length; pos += 255) {
+      const len = Math.min(255, lzw.length - pos);
+      chunks.push(new Uint8Array([len]), lzw.subarray(pos, pos + len));
+    }
+    chunks.push(new Uint8Array([0x00]));
+    if (onProgress) onProgress('encode', idx + 1, list.length);
+    await new Promise(r => setTimeout(r, 0));
+  }
+  chunks.push(new Uint8Array([0x3B]));
+  let totalLen = 0;
+  for (const c of chunks) totalLen += c.length;
+  const out = new Uint8Array(totalLen);
+  let off = 0;
+  for (const c of chunks) { out.set(c, off); off += c.length; }
+  return { u8: out, frames: list.length };
+}
+
+function uint8ToBase64(u8) {
+  let bin = '';
+  const CHUNK = 0x8000;
+  for (let i = 0; i < u8.length; i += CHUNK) {
+    bin += String.fromCharCode.apply(null, u8.subarray(i, i + CHUNK));
+  }
+  return btoa(bin);
+}
+
+// ---- GIF プレビュー / ダウンロード / コピー ----
+function showGifPreview(u8, frames) {
+  if (lastGifUrl) URL.revokeObjectURL(lastGifUrl);
+  lastGifBlob = new Blob([u8], { type: 'image/gif' });
+  lastGifUrl = URL.createObjectURL(lastGifBlob);
+  $('gifPrev').src = lastGifUrl;
+  $('gifMeta').textContent = `${S.pieces.length}ミノ / 攻撃合計 ${E.total} / ${frames}フレーム / ${fmtB(u8.length)}`;
+  $('gifMsg').textContent = '';
+  $('gifPanel').style.display = 'flex';
+}
+$('dlGif').onclick = () => {
+  if (!lastGifUrl) return;
+  const a = document.createElement('a');
+  a.href = lastGifUrl;
+  a.download = 'tetris.gif';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  $('gifMsg').textContent = 'tetris.gif をダウンロードしました';
+};
+$('cpGif').onclick = async () => {
+  if (!lastGifBlob) return;
+  try {
+    if (navigator.clipboard && window.ClipboardItem) {
+      await navigator.clipboard.write([new ClipboardItem({ 'image/gif': lastGifBlob })]);
+      $('gifMsg').textContent = 'GIF画像をクリップボードにコピーしました';
+      return;
+    }
+  } catch {}
+  $('gifMsg').textContent = 'このブラウザはGIFの直接コピーに非対応です。上の画像を右クリック(長押し)でコピー/保存するか、ダウンロードをご利用ください';
+};
+$('gifClose').onclick = () => { $('gifPanel').style.display = 'none'; };
+
+// ---- 設定 / 予想サイズ ----
+function opts() { return { mid: $('oMid').checked, sd: $('oSd').checked, hd: $('oHd').checked, sec: +$('oSec').value || 0.35, hold: +$('oHold').value || 0, server: $('oServer').checked }; }
+const fmtB = n => n >= 1048576 ? (n / 1048576).toFixed(2) + ' MB' : Math.round(n / 1024) + ' KB';
+function updateEst() {
+  try { localStorage.setItem('topt', JSON.stringify(opts())); } catch {}
+  $('oSd').disabled = $('oHd').disabled = !$('oMid').checked;
+  let t;
+  const b2bTxt = E.b2b ? ` / サージ${E.b2b}${E.b2b >= 4 ? '(発動可)' : ''}` : '';
+  const modeTxt = (hasSession && $('oServer').checked) ? 'サーバー生成' : '端末生成';
+  if (!S.pieces.length) t = `ミノを描くと攻撃・予想サイズが出ます (${modeTxt})`;
+  else {
+    const fl = T.frameList(E.steps, opts()), filled = E.board.flat().filter(Boolean).length + S.pieces.length * 2;
+    const bytes = T.estimateBytes(fl.length, filled), sec = fl.reduce((a, f) => a + f.d, 0) / 1000;
+    t = `攻撃合計 ${E.total}${b2bTxt} / ${fl.length}フレーム ${sec.toFixed(1)}秒 / 約${fmtB(bytes)}(${modeTxt})` + (hasSession && bytes > limitBytes * .9 ? ' ⚠上限超過の恐れ' : '');
+  }
+  $('s2').textContent = $('est').textContent = t;
+}
+try {
+  const o = JSON.parse(localStorage.getItem('topt') || 'null');
+  if (o) { $('oMid').checked = o.mid; $('oSd').checked = o.sd; $('oHd').checked = o.hd; $('oSec').value = o.sec; $('oHold').value = o.hold; $('oServer').checked = !!o.server; }
+} catch {}
+$('panel').addEventListener('input', updateEst);
+$('cfg').onclick = () => { $('panel').style.display = 'flex'; };
+$('close').onclick = () => { $('panel').style.display = 'none'; };
+
+// ---- セッション / GIF作成 / 送信 ----
+const TOKEN = new URLSearchParams(location.search).get('t') || '';
+function setStandAloneMode(reason) {
+  hasSession = false;
+  $('send').style.display = 'none';
+  $('mkGif').classList.add('primary');
+  $('oServer').disabled = true;
+  $('srvRow').style.opacity = '.5';
+  msg(reason);
+  updateEst();
+}
+if (!TOKEN) {
+  setStandAloneMode('スタンドアロンモード (端末でGIF作成・ダウンロード可)');
+} else {
+  fetch('/api/session?t=' + encodeURIComponent(TOKEN)).then(r => r.ok ? r.json() : Promise.reject()).then(j => {
+    hasSession = true;
+    $('send').style.display = 'inline-block';
+    $('send').classList.add('primary');
+    $('mkGif').classList.remove('primary');
+    $('oServer').disabled = false;
+    $('srvRow').style.opacity = '1';
+    msg(`投稿先 #${j.channelName || '?'} / ${j.user} / あと約${Math.max(0, Math.round((j.exp - Date.now()) / 60000))}分`);
+    limitBytes = j.limitMB * 1048576; updateEst();
+  }).catch(() => {
+    setStandAloneMode('セッション無効 (端末でのGIF作成・保存は利用可)');
+  });
+}
+
+async function generateLocalGif(maxPct = 95) {
+  const o = opts();
+  setProg(2, 'フレーム準備中...');
+  const { u8, frames } = await buildGifClient(E.steps, o, (phase, cur, total) => {
+    const pct = Math.round(((cur - (phase === 'draw' ? 0.5 : 0)) / total) * maxPct);
+    const label = phase === 'draw' ? '描画中' : 'エンコード中';
+    setProg(pct, `[端末生成] ${label} ${cur}/${total} (${Math.round(cur / total * 100)}%)`);
+  });
+  return { u8, frames, o };
+}
+
+$('mkGif').onclick = async () => {
+  if (!S.pieces.length) { msg('ミノを1つ以上描いてください'); return; }
+  const b1 = $('mkGif'), b2 = $('send'); b1.disabled = b2.disabled = true;
+  try {
+    const { u8, frames } = await generateLocalGif(96);
+    setProg(null);
+    saveHistory(S, E);
+    msg(`GIF作成OK ${frames}フレーム / ${fmtB(u8.length)}`);
+    showGifPreview(u8, frames);
+  } catch (e) { setProg(null); msg('✕ ' + (e.message || '生成エラー')); }
+  b1.disabled = b2.disabled = false;
+};
+
+$('send').onclick = async () => {
+  if (!hasSession) return;
+  if (!S.pieces.length) { msg('ミノを1つ以上描いてください'); return; }
+  const b1 = $('mkGif'), b2 = $('send'); b1.disabled = b2.disabled = true;
+  const o = opts();
+  const payload = { t: TOKEN, opts: o, board: S.base.slice(T.TOP).map(r => r.map(c => c === 'G' ? 'G' : null)), pieces: S.pieces };
+  try {
+    if (!o.server) {
+      const { u8, frames } = await generateLocalGif(85);
+      if (u8.length > limitBytes) {
+        setProg(null);
+        msg(`✕ gifが大きすぎます(${fmtB(u8.length)} > ${fmtB(limitBytes)})。設定を軽くしてください`);
+        b1.disabled = b2.disabled = false; return;
+      }
+      setProg(90, `[端末生成] 完了(${fmtB(u8.length)}) / Discordへ送信中...`);
+      payload.gifBase64 = uint8ToBase64(u8);
+      const res = await fetch('/api/send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+      const j = await res.json();
+      setProg(null);
+      if (j.ok) { saveHistory(S, E); msg(`送信OK(端末生成) 攻撃${j.total} / ${j.frames}フレーム / ${fmtB(j.bytes)}`); }
+      else msg('✕ ' + j.error);
+    } else {
+      setProg(5, '[サーバー生成] リクエスト送信中...');
+      payload.stream = true;
+      const res = await fetch('/api/send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+      if (!res.body || !res.headers.get('content-type')?.includes('ndjson')) {
+        const j = await res.json();
+        setProg(null);
+        if (j.ok) { saveHistory(S, E); msg(`送信OK(サーバー生成) 攻撃${j.total} / ${j.frames}フレーム / ${fmtB(j.bytes)}`); }
+        else msg('✕ ' + j.error);
+      } else {
+        const reader = res.body.getReader(), dec = new TextDecoder();
+        let buf = '', doneRes = null;
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buf += dec.decode(value, { stream: true });
+          const lines = buf.split('\n'); buf = lines.pop();
+          for (const line of lines) {
+            if (!line.trim()) continue;
+            const d = JSON.parse(line);
+            if (d.error) throw new Error(d.error);
+            if (d.ok) { doneRes = d; break; }
+            if (d.phase === 'render') {
+              const p = d.total ? Math.round(10 + (d.cur / d.total) * 75) : 15;
+              setProg(p, `[サーバー生成] ${d.cur}/${d.total} (${d.total ? Math.round(d.cur / d.total * 100) : 0}%)`);
+            } else if (d.phase === 'upload') {
+              setProg(92, '[サーバー生成] Discordへ投稿中...');
+            }
+          }
+        }
+        setProg(null);
+        if (doneRes?.ok) { saveHistory(S, E); msg(`送信OK(サーバー生成) 攻撃${doneRes.total} / ${doneRes.frames}フレーム / ${fmtB(doneRes.bytes)}`); }
+      }
+    }
+  } catch (e) { setProg(null); msg('✕ ' + (e.message || '通信エラー')); }
+  b1.disabled = b2.disabled = false;
+};
+fit(); refresh();
+</script></body></html>
